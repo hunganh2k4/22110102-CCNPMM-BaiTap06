@@ -7,7 +7,6 @@ const {
     getProductById,
     updateProduct,
     deleteProduct,
-    searchProduct
 } = require("../controllers/productController");
 
 const auth = require("../middleware/auth");
@@ -28,7 +27,6 @@ router.use(auth);
 router.get("/", allowRoles("User", "Admin", "Staff"), getProducts);
 
 
-router.get("/search",allowRoles("User", "Admin", "Staff"), searchProduct);
 
 router.get("/:id", allowRoles("User", "Admin", "Staff"), getProductById);
 

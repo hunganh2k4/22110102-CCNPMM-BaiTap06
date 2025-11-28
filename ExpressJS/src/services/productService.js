@@ -1,5 +1,5 @@
 const Product = require("../models/product");
-const esClient = require("../elasticsearch/esClient");
+const Fuse = require("fuse.js");
 
 // Tạo sản phẩm
 const createProductService = async (data) => {
@@ -27,55 +27,80 @@ const createProductService = async (data) => {
 };
 
 
-// Lấy danh sách sản phẩm (lazy loading + filter + sort + pagination)
+// Lấy danh sách sản phẩm (lazy loading + filter + fuzzy search + sort + pagination)
 const getProductsService = async (query) => {
     try {
         const page = parseInt(query.page) || 1;
-        const limit = parseInt(query.limit) || 6;
+        const limit = parseInt(query.limit) || 10;
         const skip = (page - 1) * limit;
 
-        // ==== FILTER ====
+        // -------- FILTER --------
         let filterQuery = {};
 
-        if (query.category) filterQuery.category = query.category;
-
-        if (query.keyword) {
-            filterQuery.name = { $regex: query.keyword, $options: "i" };
+        if (query.category) {
+            filterQuery.category = query.category;
+            console.log("filterQuery.category:", filterQuery.category);
         }
 
-        // ==== SORT ====
-        let sortQuery = {};
+        if (query.minPrice || query.maxPrice) {
+            filterQuery.price = {};
+            if (query.minPrice) filterQuery.price.$gte = Number(query.minPrice);
+            if (query.maxPrice) filterQuery.price.$lte = Number(query.maxPrice);
+        }
+
+        if (query.minStock) {
+            filterQuery.stock = { $gte: Number(query.minStock) };
+        }
+
+        // Lấy danh sách sản phẩm theo filter MongoDB
+        let products = await Product.find(filterQuery).lean();
+
+
+        // -------- FUZZY SEARCH --------
+        if (query.keyword) {
+            const keyword = query.keyword.trim();
+
+            const fuse = new Fuse(products, {
+                keys: ["name", "description", "category"],
+                threshold: 0.3
+            });
+
+            products = fuse.search(keyword).map(res => res.item);
+        }
+
+
+        // -------- SORT --------
         if (query.sort) {
             const order = query.order === "asc" ? 1 : -1;
-            sortQuery[query.sort] = order;
+
+            products.sort((a, b) => {
+                if (a[query.sort] < b[query.sort]) return -1 * order;
+                if (a[query.sort] > b[query.sort]) return 1 * order;
+                return 0;
+            });
         }
 
-        // ==== QUERY DATABASE ====
-        const products = await Product
-            .find(filterQuery)
-            .sort(sortQuery)
-            .skip(skip)
-            .limit(limit);
 
-        const total = await Product.countDocuments(filterQuery);
+        // -------- PAGINATION --------
+        const total = products.length;
+        const paginated = products.slice(skip, skip + limit);
 
         return {
             EC: 0,
-            data: products,
+            data: paginated,
             pagination: {
                 currentPage: page,
-                limit: limit,
+                limit,
                 totalItems: total,
                 totalPages: Math.ceil(total / limit)
             }
         };
 
     } catch (error) {
-        console.log(error);
+        console.error(error);
         return { EC: -1, EM: "Lỗi hệ thống" };
     }
 };
-
 
 // Lấy sản phẩm theo ID
 const getProductByIdService = async (id) => {
@@ -143,70 +168,10 @@ const deleteProductService = async (id) => {
     }
 };
 
-const searchProductService = async ({ keyword, category, minPrice, maxPrice }) => {
-    try {
-        let mustQuery = [];
-        let filterQuery = [];
-
-        // 🔍 Nếu có keyword -> dùng multi_match
-        if (keyword && keyword.trim() !== "") {
-            mustQuery.push({
-                multi_match: {
-                    query: keyword,
-                    fields: ["name^2", "description", "category"],
-                    fuzziness: "AUTO"
-                }
-            });
-        }
-
-        // 🏷 Lọc theo danh mục
-        if (category && category.trim() !== "") {
-            filterQuery.push({
-                term: {
-                    category: category.toLowerCase()
-                }
-            });
-        }
-
-        // 💰 Lọc theo giá
-        if (minPrice || maxPrice) {
-            let range = {};
-            if (minPrice) range.gte = Number(minPrice);
-            if (maxPrice) range.lte = Number(maxPrice);
-
-            filterQuery.push({
-                range: { price: range }
-            });
-        }
-
-        const result = await esClient.search({
-            index: "products",
-            query: {
-                bool: {
-                    must: mustQuery,
-                    filter: filterQuery
-                }
-            }
-        });
-
-        return {
-            EC: 0,
-            data: result.hits.hits.map(hit => ({
-                id: hit._id,
-                ...hit._source
-            }))
-        };
-
-    } catch (err) {
-        console.error("Search error:", err);
-        return { EC: -1, EM: "Search lỗi" };
-    }
-};
 module.exports = {
     createProductService,
     getProductsService,
     getProductByIdService,
     updateProductService,
     deleteProductService,
-    searchProductService
 };

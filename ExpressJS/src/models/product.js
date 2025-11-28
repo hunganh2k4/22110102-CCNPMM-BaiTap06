@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const productESPlugin = require("../elasticsearch/productESPlugin");
 
 const productSchema = new mongoose.Schema(
 {
@@ -35,8 +34,6 @@ const productSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-// Gắn plugin auto-sync Elasticsearch
-productSchema.plugin(productESPlugin);
 
 const Product = mongoose.model("product", productSchema);
 

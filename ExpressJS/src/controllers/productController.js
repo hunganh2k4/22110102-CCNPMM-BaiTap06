@@ -60,18 +60,6 @@ const deleteProduct = async (req, res) => {
     }
 };
 
-const searchProduct = async (req, res) => {
-    const { keyword, category, minPrice, maxPrice } = req.query;
-
-    const result = await productService.searchProductService({
-        keyword,
-        category,
-        minPrice,
-        maxPrice
-    });
-
-    return res.status(200).json(result);
-};
 
 
 
@@ -81,5 +69,4 @@ module.exports = {
     getProductById,
     updateProduct,
     deleteProduct,
-    searchProduct
 };
